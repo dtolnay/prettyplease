@@ -392,19 +392,13 @@ impl Printer {
             attrs: Vec<Attribute>,
             vis: Visibility,
             defaultness: bool,
+            constness: bool,
             unsafety: bool,
             generics: Generics,
-            constness: ImplConstness,
             negative_impl: bool,
             trait_: Option<Type>,
             self_ty: Type,
             items: Vec<ImplItem>,
-        }
-
-        enum ImplConstness {
-            None,
-            MaybeConst,
-            Const,
         }
 
         struct Macro2 {
@@ -424,19 +418,6 @@ impl Printer {
         struct RootUseTree {
             leading_colon: Option<Token![::]>,
             inner: UseTree,
-        }
-
-        impl Parse for ImplConstness {
-            fn parse(input: ParseStream) -> Result<Self> {
-                if input.parse::<Option<Token![?]>>()?.is_some() {
-                    input.parse::<Token![const]>()?;
-                    Ok(ImplConstness::MaybeConst)
-                } else if input.parse::<Option<Token![const]>>()?.is_some() {
-                    Ok(ImplConstness::Const)
-                } else {
-                    Ok(ImplConstness::None)
-                }
-            }
         }
 
         impl Parse for RootUseTree {
@@ -465,20 +446,15 @@ impl Printer {
                     let defaultness = false;
                     let flexible_item = FlexibleItemConst::parse(attrs, vis, defaultness, input)?;
                     Ok(ItemVerbatim::ConstFlexible(flexible_item))
-                } else if input.peek(Token![const])
-                    || lookahead.peek(Token![async])
-                    || lookahead.peek(Token![unsafe]) && !input.peek2(Token![impl])
-                    || lookahead.peek(Token![extern])
-                    || lookahead.peek(Token![fn])
-                {
-                    let defaultness = false;
-                    let flexible_item = FlexibleItemFn::parse(attrs, vis, defaultness, input)?;
-                    Ok(ItemVerbatim::FnFlexible(flexible_item))
                 } else if lookahead.peek(Token![default])
-                    || input.peek(Token![unsafe])
+                    || input.peek(Token![const])
+                        && (input.peek2(Token![unsafe]) && input.peek3(Token![impl])
+                            || input.peek2(Token![impl]))
+                    || input.peek(Token![unsafe]) && input.peek2(Token![impl])
                     || lookahead.peek(Token![impl])
                 {
                     let defaultness = input.parse::<Option<Token![default]>>()?.is_some();
+                    let constness = input.parse::<Option<Token![const]>>()?.is_some();
                     let unsafety = input.parse::<Option<Token![unsafe]>>()?.is_some();
                     input.parse::<Token![impl]>()?;
                     let has_generics = input.peek(Token![<])
@@ -495,7 +471,6 @@ impl Printer {
                     } else {
                         Generics::default()
                     };
-                    let constness: ImplConstness = input.parse()?;
                     let negative_impl =
                         !input.peek2(token::Brace) && input.parse::<Option<Token![!]>>()?.is_some();
                     let first_ty: Type = input.parse()?;
@@ -517,14 +492,23 @@ impl Printer {
                         attrs,
                         vis,
                         defaultness,
+                        constness,
                         unsafety,
                         generics,
-                        constness,
                         negative_impl,
                         trait_,
                         self_ty,
                         items,
                     }))
+                } else if input.peek(Token![const])
+                    || lookahead.peek(Token![async])
+                    || lookahead.peek(Token![unsafe])
+                    || lookahead.peek(Token![extern])
+                    || lookahead.peek(Token![fn])
+                {
+                    let defaultness = false;
+                    let flexible_item = FlexibleItemFn::parse(attrs, vis, defaultness, input)?;
+                    Ok(ItemVerbatim::FnFlexible(flexible_item))
                 } else if lookahead.peek(Token![macro]) {
                     input.parse::<Token![macro]>()?;
                     let ident: Ident = input.parse()?;
@@ -599,6 +583,9 @@ impl Printer {
                 if item.defaultness {
                     self.word("default ");
                 }
+                if item.constness {
+                    self.word("const ");
+                }
                 if item.unsafety {
                     self.word("unsafe ");
                 }
@@ -606,11 +593,6 @@ impl Printer {
                 self.generics(&item.generics);
                 self.end();
                 self.nbsp();
-                match item.constness {
-                    ImplConstness::None => {}
-                    ImplConstness::MaybeConst => self.word("?const "),
-                    ImplConstness::Const => self.word("const "),
-                }
                 if item.negative_impl {
                     self.word("!");
                 }
