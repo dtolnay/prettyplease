@@ -465,17 +465,8 @@ impl Printer {
                     let defaultness = false;
                     let flexible_item = FlexibleItemConst::parse(attrs, vis, defaultness, input)?;
                     Ok(ItemVerbatim::ConstFlexible(flexible_item))
-                } else if input.peek(Token![const])
-                    || lookahead.peek(Token![async])
-                    || lookahead.peek(Token![unsafe]) && !input.peek2(Token![impl])
-                    || lookahead.peek(Token![extern])
-                    || lookahead.peek(Token![fn])
-                {
-                    let defaultness = false;
-                    let flexible_item = FlexibleItemFn::parse(attrs, vis, defaultness, input)?;
-                    Ok(ItemVerbatim::FnFlexible(flexible_item))
                 } else if lookahead.peek(Token![default])
-                    || input.peek(Token![unsafe])
+                    || input.peek(Token![unsafe]) && input.peek2(Token![impl])
                     || lookahead.peek(Token![impl])
                 {
                     let defaultness = input.parse::<Option<Token![default]>>()?.is_some();
@@ -525,6 +516,15 @@ impl Printer {
                         self_ty,
                         items,
                     }))
+                } else if input.peek(Token![const])
+                    || lookahead.peek(Token![async])
+                    || lookahead.peek(Token![unsafe])
+                    || lookahead.peek(Token![extern])
+                    || lookahead.peek(Token![fn])
+                {
+                    let defaultness = false;
+                    let flexible_item = FlexibleItemFn::parse(attrs, vis, defaultness, input)?;
+                    Ok(ItemVerbatim::FnFlexible(flexible_item))
                 } else if lookahead.peek(Token![macro]) {
                     input.parse::<Token![macro]>()?;
                     let ident: Ident = input.parse()?;
