@@ -338,6 +338,7 @@
     clippy::ref_option,
     clippy::similar_names,
     clippy::struct_excessive_bools,
+    clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::unused_self,
     clippy::vec_init_then_push
