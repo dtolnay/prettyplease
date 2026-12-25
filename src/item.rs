@@ -6,13 +6,13 @@ use crate::path::PathKind;
 use crate::INDENT;
 use proc_macro2::TokenStream;
 use syn::{
-    Fields, FnArg, ForeignItem, ForeignItemFn, ForeignItemMacro, ForeignItemStatic,
+    Attribute, Fields, FnArg, ForeignItem, ForeignItemFn, ForeignItemMacro, ForeignItemStatic,
     ForeignItemType, ImplItem, ImplItemConst, ImplItemFn, ImplItemMacro, ImplItemType, Item,
     ItemConst, ItemEnum, ItemExternCrate, ItemFn, ItemForeignMod, ItemImpl, ItemMacro, ItemMod,
     ItemStatic, ItemStruct, ItemTrait, ItemTraitAlias, ItemType, ItemUnion, ItemUse, Receiver,
     ReceiverKind, Safety, Signature, StaticMutability, TraitItem, TraitItemConst, TraitItemFn,
     TraitItemMacro, TraitItemType, UseGlob, UseGroup, UseName, UsePath, UseRename, UseTree,
-    Variadic,
+    Variadic, Visibility,
 };
 
 impl Printer {
@@ -250,9 +250,23 @@ impl Printer {
     }
 
     fn item_trait(&mut self, item: &ItemTrait) {
-        self.outer_attrs(&item.attrs);
+        let constness = false;
+        self.flexible_item_trait(&item.attrs, &item.vis, constness, item);
+    }
+
+    fn flexible_item_trait(
+        &mut self,
+        attrs: &[Attribute],
+        vis: &Visibility,
+        constness: bool,
+        item: &ItemTrait,
+    ) {
+        self.outer_attrs(attrs);
         self.cbox(INDENT);
-        self.visibility(&item.vis);
+        self.visibility(vis);
+        if constness {
+            self.word("const ");
+        }
         if item.unsafety.is_some() {
             self.word("unsafe ");
         }
@@ -367,10 +381,7 @@ impl Printer {
     fn item_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
-        use syn::{
-            braced, parenthesized, token, Attribute, Generics, Ident, Lifetime, Token, Type,
-            Visibility,
-        };
+        use syn::{braced, parenthesized, token, Generics, Ident, Lifetime, Token, Type};
         use verbatim::{
             FlexibleItemConst, FlexibleItemFn, FlexibleItemStatic, FlexibleItemType,
             WhereClauseLocation,
@@ -384,6 +395,7 @@ impl Printer {
             ImplFlexible(ImplFlexible),
             Macro2(Macro2),
             StaticFlexible(FlexibleItemStatic),
+            TraitFlexible(TraitFlexible),
             TypeFlexible(FlexibleItemType),
             UseBrace(UseBrace),
         }
@@ -407,6 +419,12 @@ impl Printer {
             ident: Ident,
             args: Option<TokenStream>,
             body: TokenStream,
+        }
+
+        struct TraitFlexible {
+            attrs: Vec<Attribute>,
+            vis: Visibility,
+            rest: ItemTrait,
         }
 
         struct UseBrace {
@@ -442,7 +460,11 @@ impl Printer {
                 let vis: Visibility = input.parse()?;
 
                 let lookahead = input.lookahead1();
-                if lookahead.peek(Token![const]) && (input.peek2(Ident) || input.peek2(Token![_])) {
+                if lookahead.peek(Token![const])
+                    && (input.peek2(Ident)
+                        && !(input.peek2(Token![auto]) && input.peek3(Token![trait]))
+                        || input.peek2(Token![_]))
+                {
                     let defaultness = false;
                     let flexible_item = FlexibleItemConst::parse(attrs, vis, defaultness, input)?;
                     Ok(ItemVerbatim::ConstFlexible(flexible_item))
@@ -499,6 +521,19 @@ impl Printer {
                         trait_,
                         self_ty,
                         items,
+                    }))
+                } else if input.peek(Token![const])
+                    && (input.peek2(Token![unsafe])
+                        && (input.peek3(Token![auto]) || input.peek3(Token![trait]))
+                        || input.peek2(Token![auto])
+                        || input.peek2(Token![trait]))
+                {
+                    input.parse::<Token![const]>()?;
+                    let rest: ItemTrait = input.parse()?;
+                    Ok(ItemVerbatim::TraitFlexible(TraitFlexible {
+                        attrs,
+                        vis,
+                        rest,
                     }))
                 } else if input.peek(Token![const])
                     || lookahead.peek(Token![async])
@@ -649,6 +684,10 @@ impl Printer {
             }
             ItemVerbatim::StaticFlexible(item) => {
                 self.flexible_item_static(&item);
+            }
+            ItemVerbatim::TraitFlexible(item) => {
+                let constness = true;
+                self.flexible_item_trait(&item.attrs, &item.vis, constness, &item.rest);
             }
             ItemVerbatim::TypeFlexible(item) => {
                 self.flexible_item_type(&item);
@@ -831,7 +870,7 @@ impl Printer {
     #[cfg(feature = "verbatim")]
     fn foreign_item_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
-        use syn::{Abi, Attribute, Token, Visibility};
+        use syn::{Abi, Token};
         use verbatim::{FlexibleItemFn, FlexibleItemStatic, FlexibleItemType, WhereClauseLocation};
 
         enum ForeignItemVerbatim {
@@ -1012,7 +1051,7 @@ impl Printer {
     #[cfg(feature = "verbatim")]
     fn trait_item_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
-        use syn::{Attribute, Ident, Token, Visibility};
+        use syn::{Ident, Token};
         use verbatim::{FlexibleItemConst, FlexibleItemType, WhereClauseLocation};
 
         enum TraitItemVerbatim {
@@ -1196,7 +1235,7 @@ impl Printer {
     #[cfg(feature = "verbatim")]
     fn impl_item_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
-        use syn::{Attribute, Ident, Token, Visibility};
+        use syn::{Ident, Token};
         use verbatim::{FlexibleItemConst, FlexibleItemFn, FlexibleItemType, WhereClauseLocation};
 
         enum ImplItemVerbatim {
