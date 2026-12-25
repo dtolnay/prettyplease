@@ -171,12 +171,13 @@ impl Printer {
     fn type_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
-        use syn::{token, FieldsNamed, Lifetime, Token, TypeParamBound};
+        use syn::{parenthesized, token, FieldsNamed, Ident, Lifetime, Token, TypeParamBound};
 
         enum TypeVerbatim {
             Ellipsis,
             AnonStruct(AnonStruct),
             AnonUnion(AnonUnion),
+            Builtin(Builtin),
             DynStar(DynStar),
             MutSelf(MutSelf),
             UnsafeBinder(UnsafeBinder),
@@ -188,6 +189,11 @@ impl Printer {
 
         struct AnonUnion {
             fields: FieldsNamed,
+        }
+
+        struct Builtin {
+            name: Ident,
+            args: TokenStream,
         }
 
         struct DynStar {
@@ -203,6 +209,10 @@ impl Printer {
             ty: Type,
         }
 
+        mod kw {
+            syn::custom_keyword!(builtin);
+        }
+
         impl Parse for TypeVerbatim {
             fn parse(input: ParseStream) -> Result<Self> {
                 let lookahead = input.lookahead1();
@@ -214,6 +224,14 @@ impl Printer {
                     input.parse::<Token![union]>()?;
                     let fields: FieldsNamed = input.parse()?;
                     Ok(TypeVerbatim::AnonUnion(AnonUnion { fields }))
+                } else if lookahead.peek(kw::builtin) {
+                    input.parse::<kw::builtin>()?;
+                    input.parse::<Token![#]>()?;
+                    let name: Ident = input.parse()?;
+                    let args;
+                    parenthesized!(args in input);
+                    let args: TokenStream = args.parse()?;
+                    Ok(TypeVerbatim::Builtin(Builtin { name, args }))
                 } else if lookahead.peek(Token![dyn]) {
                     input.parse::<Token![dyn]>()?;
                     input.parse::<Token![*]>()?;
@@ -287,6 +305,22 @@ impl Printer {
                 self.offset(-INDENT);
                 self.end();
                 self.word("}");
+            }
+            TypeVerbatim::Builtin(builtin) => {
+                self.word("builtin # ");
+                self.ident(&builtin.name);
+                self.word("(");
+                if !builtin.args.is_empty() {
+                    self.cbox(INDENT);
+                    self.zerobreak();
+                    self.ibox(0);
+                    self.macro_rules_tokens(builtin.args, false);
+                    self.end();
+                    self.zerobreak();
+                    self.offset(-INDENT);
+                    self.end();
+                }
+                self.word(")");
             }
             TypeVerbatim::DynStar(ty) => {
                 self.word("dyn* ");
