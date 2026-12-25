@@ -171,7 +171,7 @@ impl Printer {
     fn type_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
-        use syn::{token, FieldsNamed, Token, TypeParamBound};
+        use syn::{token, FieldsNamed, Lifetime, Token, TypeParamBound};
 
         enum TypeVerbatim {
             Ellipsis,
@@ -179,6 +179,7 @@ impl Printer {
             AnonUnion(AnonUnion),
             DynStar(DynStar),
             MutSelf(MutSelf),
+            UnsafeBinder(UnsafeBinder),
         }
 
         struct AnonStruct {
@@ -195,6 +196,11 @@ impl Printer {
 
         struct MutSelf {
             ty: Option<Type>,
+        }
+
+        struct UnsafeBinder {
+            lifetimes: Vec<Lifetime>,
+            ty: Type,
         }
 
         impl Parse for TypeVerbatim {
@@ -224,6 +230,20 @@ impl Printer {
                         Some(ty)
                     };
                     Ok(TypeVerbatim::MutSelf(MutSelf { ty }))
+                } else if lookahead.peek(Token![unsafe]) {
+                    input.parse::<Token![unsafe]>()?;
+                    input.parse::<Token![<]>()?;
+                    let mut lifetimes = Vec::new();
+                    while !input.peek(Token![>]) {
+                        lifetimes.push(Lifetime::parse_any(input)?);
+                        if input.peek(Token![>]) {
+                            break;
+                        }
+                        input.parse::<Token![,]>()?;
+                    }
+                    input.parse::<Token![>]>()?;
+                    let ty: Type = input.parse()?;
+                    Ok(TypeVerbatim::UnsafeBinder(UnsafeBinder { lifetimes, ty }))
                 } else if lookahead.peek(Token![...]) {
                     input.parse::<Token![...]>()?;
                     Ok(TypeVerbatim::Ellipsis)
@@ -283,6 +303,17 @@ impl Printer {
                     self.word(": ");
                     self.ty(ty);
                 }
+            }
+            TypeVerbatim::UnsafeBinder(unsafe_binder) => {
+                self.word("unsafe<");
+                for lifetime in unsafe_binder.lifetimes.iter().delimited() {
+                    if !lifetime.is_first {
+                        self.word(", ");
+                    }
+                    self.lifetime(&lifetime);
+                }
+                self.word("> ");
+                self.ty(&unsafe_binder.ty);
             }
         }
     }
