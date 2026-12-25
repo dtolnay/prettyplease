@@ -4,15 +4,15 @@ use crate::iter::IterDelimited;
 use crate::mac;
 use crate::path::PathKind;
 use crate::INDENT;
-use proc_macro2::TokenStream;
+use proc_macro2::{Ident, TokenStream};
 use syn::{
     Attribute, Fields, FnArg, ForeignItem, ForeignItemFn, ForeignItemMacro, ForeignItemStatic,
-    ForeignItemType, ImplItem, ImplItemConst, ImplItemFn, ImplItemMacro, ImplItemType, Item,
-    ItemConst, ItemEnum, ItemExternCrate, ItemFn, ItemForeignMod, ItemImpl, ItemMacro, ItemMod,
-    ItemStatic, ItemStruct, ItemTrait, ItemTraitAlias, ItemType, ItemUnion, ItemUse, Receiver,
-    ReceiverKind, Safety, Signature, StaticMutability, TraitItem, TraitItemConst, TraitItemFn,
-    TraitItemMacro, TraitItemType, UseGlob, UseGroup, UseName, UsePath, UseRename, UseTree,
-    Variadic, Visibility,
+    ForeignItemType, Generics, ImplItem, ImplItemConst, ImplItemFn, ImplItemMacro, ImplItemType,
+    Item, ItemConst, ItemEnum, ItemExternCrate, ItemFn, ItemForeignMod, ItemImpl, ItemMacro,
+    ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemTraitAlias, ItemType, ItemUnion, ItemUse,
+    Receiver, ReceiverKind, Safety, Signature, StaticMutability, TraitItem, TraitItemConst,
+    TraitItemFn, TraitItemMacro, TraitItemType, TypeParamBound, UseGlob, UseGroup, UseName,
+    UsePath, UseRename, UseTree, Variadic, Visibility,
 };
 
 impl Printer {
@@ -251,7 +251,17 @@ impl Printer {
 
     fn item_trait(&mut self, item: &ItemTrait) {
         let constness = false;
-        self.flexible_item_trait(&item.attrs, &item.vis, constness, item);
+        self.flexible_item_trait(
+            &item.attrs,
+            &item.vis,
+            constness,
+            item.unsafety.is_some(),
+            item.modifiers.auto_token.is_some(),
+            &item.ident,
+            &item.generics,
+            &mut item.supertraits.iter(),
+            &item.items,
+        );
     }
 
     fn flexible_item_trait(
@@ -259,7 +269,12 @@ impl Printer {
         attrs: &[Attribute],
         vis: &Visibility,
         constness: bool,
-        item: &ItemTrait,
+        unsafety: bool,
+        auto: bool,
+        ident: &Ident,
+        generics: &Generics,
+        supertraits: &mut dyn Iterator<Item = &TypeParamBound>,
+        items: &[TraitItem],
     ) {
         self.outer_attrs(attrs);
         self.cbox(INDENT);
@@ -267,16 +282,16 @@ impl Printer {
         if constness {
             self.word("const ");
         }
-        if item.unsafety.is_some() {
+        if unsafety {
             self.word("unsafe ");
         }
-        if item.modifiers.auto_token.is_some() {
+        if auto {
             self.word("auto ");
         }
         self.word("trait ");
-        self.ident(&item.ident);
-        self.generics(&item.generics);
-        for supertrait in item.supertraits.iter().delimited() {
+        self.ident(ident);
+        self.generics(generics);
+        for supertrait in supertraits.delimited() {
             if supertrait.is_first {
                 self.word(": ");
             } else {
@@ -284,11 +299,11 @@ impl Printer {
             }
             self.type_param_bound(&supertrait);
         }
-        self.where_clause_for_body(&item.generics.where_clause);
+        self.where_clause_for_body(&generics.where_clause);
         self.word("{");
         self.hardbreak_if_nonempty();
-        self.inner_attrs(&item.attrs);
-        for trait_item in &item.items {
+        self.inner_attrs(attrs);
+        for trait_item in items {
             self.trait_item(trait_item);
         }
         self.offset(-INDENT);
@@ -298,22 +313,45 @@ impl Printer {
     }
 
     fn item_trait_alias(&mut self, item: &ItemTraitAlias) {
-        self.outer_attrs(&item.attrs);
+        let constness = false;
+        self.flexible_item_trait_alias(
+            &item.attrs,
+            &item.vis,
+            constness,
+            &item.ident,
+            &item.generics,
+            &mut item.bounds.iter(),
+        );
+    }
+
+    fn flexible_item_trait_alias(
+        &mut self,
+        attrs: &[Attribute],
+        vis: &Visibility,
+        constness: bool,
+        ident: &Ident,
+        generics: &Generics,
+        bounds: &mut dyn Iterator<Item = &TypeParamBound>,
+    ) {
+        self.outer_attrs(attrs);
         self.cbox(INDENT);
-        self.visibility(&item.vis);
+        self.visibility(vis);
+        if constness {
+            self.word("const ");
+        }
         self.word("trait ");
-        self.ident(&item.ident);
-        self.generics(&item.generics);
+        self.ident(ident);
+        self.generics(generics);
         self.word(" = ");
         self.neverbreak();
-        for bound in item.bounds.iter().delimited() {
+        for bound in bounds.delimited() {
             if !bound.is_first {
                 self.space();
                 self.word("+ ");
             }
             self.type_param_bound(&bound);
         }
-        self.where_clause_semi(&item.generics.where_clause);
+        self.where_clause_semi(&generics.where_clause);
         self.end();
         self.hardbreak();
     }
@@ -382,7 +420,7 @@ impl Printer {
         use syn::parse::discouraged::Speculative as _;
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
-        use syn::{braced, parenthesized, token, Abi, Generics, Ident, Lifetime, Token, Type};
+        use syn::{braced, parenthesized, token, Abi, Ident, Lifetime, Token, Type};
         use verbatim::{
             FlexibleItemConst, FlexibleItemFn, FlexibleItemStatic, FlexibleItemType,
             WhereClauseLocation,
@@ -397,6 +435,7 @@ impl Printer {
             Macro2(Macro2),
             StaticFlexible(FlexibleItemStatic),
             TraitFlexible(TraitFlexible),
+            TraitAliasFlexible(TraitAliasFlexible),
             TypeFlexible(FlexibleItemType),
             UseBrace(UseBrace),
         }
@@ -425,7 +464,20 @@ impl Printer {
         struct TraitFlexible {
             attrs: Vec<Attribute>,
             vis: Visibility,
-            rest: ItemTrait,
+            unsafety: bool,
+            auto: bool,
+            ident: Ident,
+            generics: Generics,
+            supertraits: Vec<TypeParamBound>,
+            items: Vec<TraitItem>,
+        }
+
+        struct TraitAliasFlexible {
+            attrs: Vec<Attribute>,
+            vis: Visibility,
+            ident: Ident,
+            generics: Generics,
+            bounds: Vec<TypeParamBound>,
         }
 
         struct UseBrace {
@@ -492,12 +544,26 @@ impl Printer {
                         || lookahead.peek(Token![auto])
                     {
                         input.advance_to(&ahead);
-                        let rest: ItemTrait = input.parse()?;
-                        Ok(ItemVerbatim::TraitFlexible(TraitFlexible {
-                            attrs,
-                            vis,
-                            rest,
-                        }))
+                        let unsafety = input.parse::<Option<Token![unsafe]>>()?.is_some();
+                        let auto = input.parse::<Option<Token![auto]>>()?.is_some();
+                        input.parse::<Token![trait]>()?;
+                        let ident: Ident = input.parse()?;
+                        let generics: Generics = input.parse()?;
+                        let lookahead = input.lookahead1();
+                        if unsafety
+                            || auto
+                            || lookahead.peek(token::Brace)
+                            || lookahead.peek(Token![:])
+                            || lookahead.peek(Token![where])
+                        {
+                            parse_rest_of_trait(attrs, vis, unsafety, auto, ident, generics, input)
+                                .map(ItemVerbatim::TraitFlexible)
+                        } else if lookahead.peek(Token![=]) {
+                            parse_rest_of_trait_alias(attrs, vis, ident, generics, input)
+                                .map(ItemVerbatim::TraitAliasFlexible)
+                        } else {
+                            Err(lookahead.error())
+                        }
                     } else if lookahead.peek(Token![impl]) || ahead.peek(Token![unsafe]) {
                         parse_impl(attrs, vis, input)
                     } else {
@@ -552,6 +618,79 @@ impl Printer {
                 && fork.parse::<Option<Token![unsafe]>>().is_ok()
                 && fork.parse::<Option<Abi>>().is_ok()
                 && fork.peek(Token![fn])
+        }
+
+        fn parse_rest_of_trait(
+            mut attrs: Vec<Attribute>,
+            vis: Visibility,
+            unsafety: bool,
+            auto: bool,
+            ident: Ident,
+            mut generics: Generics,
+            input: ParseStream,
+        ) -> Result<TraitFlexible> {
+            let colon = input.parse::<Option<Token![:]>>()?.is_some();
+            let mut supertraits = Vec::new();
+            if colon {
+                loop {
+                    if input.peek(Token![where]) || input.peek(token::Brace) {
+                        break;
+                    }
+                    supertraits.push(TypeParamBound::parse(input)?);
+                    if input.peek(Token![where]) || input.peek(token::Brace) {
+                        break;
+                    }
+                    input.parse::<Token![+]>()?;
+                }
+            }
+            generics.where_clause = input.parse()?;
+            let content;
+            braced!(content in input);
+            attrs.extend(content.call(Attribute::parse_inner)?);
+            let mut items = Vec::new();
+            while !content.is_empty() {
+                items.push(content.parse()?);
+            }
+            Ok(TraitFlexible {
+                attrs,
+                vis,
+                unsafety,
+                auto,
+                ident,
+                generics,
+                supertraits,
+                items,
+            })
+        }
+
+        fn parse_rest_of_trait_alias(
+            attrs: Vec<Attribute>,
+            vis: Visibility,
+            ident: Ident,
+            mut generics: Generics,
+            input: ParseStream,
+        ) -> Result<TraitAliasFlexible> {
+            input.parse::<Token![=]>()?;
+            let mut bounds = Vec::new();
+            loop {
+                if input.peek(Token![where]) || input.peek(Token![;]) {
+                    break;
+                }
+                bounds.push(TypeParamBound::parse(input)?);
+                if input.peek(Token![where]) || input.peek(Token![;]) {
+                    break;
+                }
+                input.parse::<Token![+]>()?;
+            }
+            generics.where_clause = input.parse()?;
+            input.parse::<Token![;]>()?;
+            Ok(TraitAliasFlexible {
+                attrs,
+                vis,
+                ident,
+                generics,
+                bounds,
+            })
         }
 
         fn parse_impl(
@@ -705,7 +844,28 @@ impl Printer {
             }
             ItemVerbatim::TraitFlexible(item) => {
                 let constness = true;
-                self.flexible_item_trait(&item.attrs, &item.vis, constness, &item.rest);
+                self.flexible_item_trait(
+                    &item.attrs,
+                    &item.vis,
+                    constness,
+                    item.unsafety,
+                    item.auto,
+                    &item.ident,
+                    &item.generics,
+                    &mut item.supertraits.iter(),
+                    &item.items,
+                );
+            }
+            ItemVerbatim::TraitAliasFlexible(item) => {
+                let constness = true;
+                self.flexible_item_trait_alias(
+                    &item.attrs,
+                    &item.vis,
+                    constness,
+                    &item.ident,
+                    &item.generics,
+                    &mut item.bounds.iter(),
+                );
             }
             ItemVerbatim::TypeFlexible(item) => {
                 self.flexible_item_type(&item);
