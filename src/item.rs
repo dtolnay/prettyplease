@@ -379,9 +379,10 @@ impl Printer {
 
     #[cfg(feature = "verbatim")]
     fn item_verbatim(&mut self, tokens: &TokenStream) {
+        use syn::parse::discouraged::Speculative as _;
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
-        use syn::{braced, parenthesized, token, Generics, Ident, Lifetime, Token, Type};
+        use syn::{braced, parenthesized, token, Abi, Generics, Ident, Lifetime, Token, Type};
         use verbatim::{
             FlexibleItemConst, FlexibleItemFn, FlexibleItemStatic, FlexibleItemType,
             WhereClauseLocation,
@@ -456,94 +457,68 @@ impl Printer {
                     return Ok(ItemVerbatim::Ellipsis);
                 }
 
-                let mut attrs = input.call(Attribute::parse_outer)?;
+                let attrs = input.call(Attribute::parse_outer)?;
                 let vis: Visibility = input.parse()?;
 
                 let lookahead = input.lookahead1();
-                if lookahead.peek(Token![const])
-                    && (input.peek2(Ident)
-                        && !(input.peek2(Token![auto]) && input.peek3(Token![trait]))
-                        || input.peek2(Token![_]))
-                {
-                    let defaultness = false;
-                    let flexible_item = FlexibleItemConst::parse(attrs, vis, defaultness, input)?;
-                    Ok(ItemVerbatim::ConstFlexible(flexible_item))
-                } else if lookahead.peek(Token![default])
-                    || input.peek(Token![const])
-                        && (input.peek2(Token![unsafe]) && input.peek3(Token![impl])
-                            || input.peek2(Token![impl]))
-                    || input.peek(Token![unsafe]) && input.peek2(Token![impl])
-                    || lookahead.peek(Token![impl])
-                {
-                    let defaultness = input.parse::<Option<Token![default]>>()?.is_some();
-                    let constness = input.parse::<Option<Token![const]>>()?.is_some();
-                    let unsafety = input.parse::<Option<Token![unsafe]>>()?.is_some();
-                    input.parse::<Token![impl]>()?;
-                    let has_generics = input.peek(Token![<])
-                        && (input.peek2(Token![>])
-                            || input.peek2(Token![#])
-                            || (input.peek2(Ident) || input.peek2(Lifetime))
-                                && (input.peek3(Token![:])
-                                    || input.peek3(Token![,])
-                                    || input.peek3(Token![>])
-                                    || input.peek3(Token![=]))
-                            || input.peek2(Token![const]));
-                    let mut generics: Generics = if has_generics {
-                        input.parse()?
-                    } else {
-                        Generics::default()
-                    };
-                    let negative_impl =
-                        !input.peek2(token::Brace) && input.parse::<Option<Token![!]>>()?.is_some();
-                    let first_ty: Type = input.parse()?;
-                    let (trait_, self_ty) = if input.parse::<Option<Token![for]>>()?.is_some() {
-                        (Some(first_ty), input.parse()?)
-                    } else {
-                        (None, first_ty)
-                    };
-                    generics.where_clause = input.parse()?;
-                    let content;
-                    braced!(content in input);
-                    let inner_attrs = content.call(Attribute::parse_inner)?;
-                    attrs.extend(inner_attrs);
-                    let mut items = Vec::new();
-                    while !content.is_empty() {
-                        items.push(content.parse()?);
-                    }
-                    Ok(ItemVerbatim::ImplFlexible(ImplFlexible {
-                        attrs,
-                        vis,
-                        defaultness,
-                        constness,
-                        unsafety,
-                        generics,
-                        negative_impl,
-                        trait_,
-                        self_ty,
-                        items,
-                    }))
-                } else if input.peek(Token![const])
-                    && (input.peek2(Token![unsafe])
-                        && (input.peek3(Token![auto]) || input.peek3(Token![trait]))
-                        || input.peek2(Token![auto])
-                        || input.peek2(Token![trait]))
-                {
-                    input.parse::<Token![const]>()?;
-                    let rest: ItemTrait = input.parse()?;
-                    Ok(ItemVerbatim::TraitFlexible(TraitFlexible {
-                        attrs,
-                        vis,
-                        rest,
-                    }))
-                } else if input.peek(Token![const])
-                    || lookahead.peek(Token![async])
-                    || lookahead.peek(Token![unsafe])
-                    || lookahead.peek(Token![extern])
-                    || lookahead.peek(Token![fn])
-                {
+                if lookahead.peek(Token![fn]) || peek_signature(input) {
                     let defaultness = false;
                     let flexible_item = FlexibleItemFn::parse(attrs, vis, defaultness, input)?;
                     Ok(ItemVerbatim::FnFlexible(flexible_item))
+                } else if lookahead.peek(Token![use]) {
+                    input.parse::<Token![use]>()?;
+                    let content;
+                    braced!(content in input);
+                    let trees = content.parse_terminated(RootUseTree::parse, Token![,])?;
+                    input.parse::<Token![;]>()?;
+                    Ok(ItemVerbatim::UseBrace(UseBrace { attrs, vis, trees }))
+                } else if lookahead.peek(Token![static]) {
+                    let flexible_item = FlexibleItemStatic::parse(attrs, vis, input)?;
+                    Ok(ItemVerbatim::StaticFlexible(flexible_item))
+                } else if lookahead.peek(Token![const]) {
+                    let ahead = input.fork();
+                    ahead.parse::<Token![const]>()?;
+                    let lookahead = ahead.lookahead1();
+                    if (lookahead.peek(Ident)
+                        && !(ahead.peek(Token![auto]) && ahead.peek2(Token![trait])))
+                        || lookahead.peek(Token![_])
+                    {
+                        let defaultness = false;
+                        let flexible_item =
+                            FlexibleItemConst::parse(attrs, vis, defaultness, input)?;
+                        Ok(ItemVerbatim::ConstFlexible(flexible_item))
+                    } else if lookahead.peek(Token![trait])
+                        || (lookahead.peek(Token![unsafe]) && !ahead.peek2(Token![impl]))
+                        || lookahead.peek(Token![auto])
+                    {
+                        input.advance_to(&ahead);
+                        let rest: ItemTrait = input.parse()?;
+                        Ok(ItemVerbatim::TraitFlexible(TraitFlexible {
+                            attrs,
+                            vis,
+                            rest,
+                        }))
+                    } else if lookahead.peek(Token![impl]) || ahead.peek(Token![unsafe]) {
+                        parse_impl(attrs, vis, input)
+                    } else {
+                        Err(lookahead.error())
+                    }
+                } else if lookahead.peek(Token![unsafe]) {
+                    parse_impl(attrs, vis, input)
+                } else if lookahead.peek(Token![type]) {
+                    let defaultness = false;
+                    let flexible_item = FlexibleItemType::parse(
+                        attrs,
+                        vis,
+                        defaultness,
+                        input,
+                        WhereClauseLocation::BeforeEq,
+                    )?;
+                    Ok(ItemVerbatim::TypeFlexible(flexible_item))
+                } else if input.peek(Token![impl])
+                    || lookahead.peek(Token![default]) && !input.peek2(Token![!])
+                {
+                    parse_impl(attrs, vis, input)
                 } else if lookahead.peek(Token![macro]) {
                     input.parse::<Token![macro]>()?;
                     let ident: Ident = input.parse()?;
@@ -564,30 +539,73 @@ impl Printer {
                         args,
                         body,
                     }))
-                } else if lookahead.peek(Token![static]) {
-                    let flexible_item = FlexibleItemStatic::parse(attrs, vis, input)?;
-                    Ok(ItemVerbatim::StaticFlexible(flexible_item))
-                } else if lookahead.peek(Token![type]) {
-                    let defaultness = false;
-                    let flexible_item = FlexibleItemType::parse(
-                        attrs,
-                        vis,
-                        defaultness,
-                        input,
-                        WhereClauseLocation::BeforeEq,
-                    )?;
-                    Ok(ItemVerbatim::TypeFlexible(flexible_item))
-                } else if lookahead.peek(Token![use]) {
-                    input.parse::<Token![use]>()?;
-                    let content;
-                    braced!(content in input);
-                    let trees = content.parse_terminated(RootUseTree::parse, Token![,])?;
-                    input.parse::<Token![;]>()?;
-                    Ok(ItemVerbatim::UseBrace(UseBrace { attrs, vis, trees }))
                 } else {
                     Err(lookahead.error())
                 }
             }
+        }
+
+        fn peek_signature(input: ParseStream) -> bool {
+            let fork = input.fork();
+            fork.parse::<Option<Token![const]>>().is_ok()
+                && fork.parse::<Option<Token![async]>>().is_ok()
+                && fork.parse::<Option<Token![unsafe]>>().is_ok()
+                && fork.parse::<Option<Abi>>().is_ok()
+                && fork.peek(Token![fn])
+        }
+
+        fn parse_impl(
+            mut attrs: Vec<Attribute>,
+            vis: Visibility,
+            input: ParseStream,
+        ) -> Result<ItemVerbatim> {
+            let defaultness = input.parse::<Option<Token![default]>>()?.is_some();
+            let constness = input.parse::<Option<Token![const]>>()?.is_some();
+            let unsafety = input.parse::<Option<Token![unsafe]>>()?.is_some();
+            input.parse::<Token![impl]>()?;
+            let has_generics = input.peek(Token![<])
+                && (input.peek2(Token![>])
+                    || input.peek2(Token![#])
+                    || (input.peek2(Ident) || input.peek2(Lifetime))
+                        && (input.peek3(Token![:])
+                            || input.peek3(Token![,])
+                            || input.peek3(Token![>])
+                            || input.peek3(Token![=]))
+                    || input.peek2(Token![const]));
+            let mut generics: Generics = if has_generics {
+                input.parse()?
+            } else {
+                Generics::default()
+            };
+            let negative_impl =
+                !input.peek2(token::Brace) && input.parse::<Option<Token![!]>>()?.is_some();
+            let first_ty: Type = input.parse()?;
+            let (trait_, self_ty) = if input.parse::<Option<Token![for]>>()?.is_some() {
+                (Some(first_ty), input.parse()?)
+            } else {
+                (None, first_ty)
+            };
+            generics.where_clause = input.parse()?;
+            let content;
+            braced!(content in input);
+            let inner_attrs = content.call(Attribute::parse_inner)?;
+            attrs.extend(inner_attrs);
+            let mut items = Vec::new();
+            while !content.is_empty() {
+                items.push(content.parse()?);
+            }
+            Ok(ItemVerbatim::ImplFlexible(ImplFlexible {
+                attrs,
+                vis,
+                defaultness,
+                constness,
+                unsafety,
+                generics,
+                negative_impl,
+                trait_,
+                self_ty,
+                items,
+            }))
         }
 
         let item: ItemVerbatim = match syn::parse2(tokens.clone()) {
