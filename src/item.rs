@@ -1073,6 +1073,7 @@ impl Printer {
         self.outer_attrs(&foreign_item.attrs);
         self.cbox(0);
         self.visibility(&foreign_item.vis);
+        self.safety(&foreign_item.safety);
         self.word("static ");
         self.static_mutability(&foreign_item.mutability);
         self.ident(&foreign_item.ident);
