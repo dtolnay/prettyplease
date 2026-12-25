@@ -9,7 +9,7 @@ use syn::{
     Attribute, Fields, FnArg, ForeignItem, ForeignItemFn, ForeignItemMacro, ForeignItemStatic,
     ForeignItemType, Generics, ImplItem, ImplItemConst, ImplItemFn, ImplItemMacro, ImplItemType,
     Item, ItemConst, ItemEnum, ItemExternCrate, ItemFn, ItemForeignMod, ItemImpl, ItemMacro,
-    ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemTraitAlias, ItemType, ItemUnion, ItemUse,
+    ItemMod, ItemStatic, ItemStruct, ItemTrait, ItemTraitAlias, ItemType, ItemUnion, ItemUse, Path,
     Receiver, ReceiverKind, Safety, Signature, StaticMutability, TraitItem, TraitItemConst,
     TraitItemFn, TraitItemMacro, TraitItemType, TypeParamBound, UseGlob, UseGroup, UseName,
     UsePath, UseRename, UseTree, Variadic, Visibility,
@@ -250,10 +250,12 @@ impl Printer {
     }
 
     fn item_trait(&mut self, item: &ItemTrait) {
+        let impl_restriction = None;
         let constness = false;
         self.flexible_item_trait(
             &item.attrs,
             &item.vis,
+            impl_restriction.as_ref(),
             constness,
             item.unsafety.is_some(),
             item.modifiers.auto_token.is_some(),
@@ -268,6 +270,7 @@ impl Printer {
         &mut self,
         attrs: &[Attribute],
         vis: &Visibility,
+        impl_restriction: Option<&Path>,
         constness: bool,
         unsafety: bool,
         auto: bool,
@@ -279,6 +282,17 @@ impl Printer {
         self.outer_attrs(attrs);
         self.cbox(INDENT);
         self.visibility(vis);
+        if let Some(path) = impl_restriction {
+            self.word("impl(");
+            let omit_in = path.get_ident().is_some_and(|ident| {
+                matches!(ident.to_string().as_str(), "self" | "super" | "crate")
+            });
+            if !omit_in {
+                self.word("in ");
+            }
+            self.path(path, PathKind::Simple);
+            self.word(") ");
+        }
         if constness {
             self.word("const ");
         }
@@ -417,7 +431,7 @@ impl Printer {
 
     #[cfg(feature = "verbatim")]
     fn item_verbatim(&mut self, tokens: &TokenStream) {
-        use syn::parse::discouraged::Speculative as _;
+        use syn::ext::IdentExt as _;
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
         use syn::{braced, parenthesized, token, Abi, Ident, Lifetime, Token, Type};
@@ -464,6 +478,8 @@ impl Printer {
         struct TraitFlexible {
             attrs: Vec<Attribute>,
             vis: Visibility,
+            impl_restriction: Option<Path>,
+            constness: bool,
             unsafety: bool,
             auto: bool,
             ident: Ident,
@@ -543,27 +559,7 @@ impl Printer {
                         || (lookahead.peek(Token![unsafe]) && !ahead.peek2(Token![impl]))
                         || lookahead.peek(Token![auto])
                     {
-                        input.advance_to(&ahead);
-                        let unsafety = input.parse::<Option<Token![unsafe]>>()?.is_some();
-                        let auto = input.parse::<Option<Token![auto]>>()?.is_some();
-                        input.parse::<Token![trait]>()?;
-                        let ident: Ident = input.parse()?;
-                        let generics: Generics = input.parse()?;
-                        let lookahead = input.lookahead1();
-                        if unsafety
-                            || auto
-                            || lookahead.peek(token::Brace)
-                            || lookahead.peek(Token![:])
-                            || lookahead.peek(Token![where])
-                        {
-                            parse_rest_of_trait(attrs, vis, unsafety, auto, ident, generics, input)
-                                .map(ItemVerbatim::TraitFlexible)
-                        } else if lookahead.peek(Token![=]) {
-                            parse_rest_of_trait_alias(attrs, vis, ident, generics, input)
-                                .map(ItemVerbatim::TraitAliasFlexible)
-                        } else {
-                            Err(lookahead.error())
-                        }
+                        parse_trait_or_trait_alias(attrs, vis, input)
                     } else if lookahead.peek(Token![impl]) || ahead.peek(Token![unsafe]) {
                         parse_impl(attrs, vis, input)
                     } else {
@@ -581,6 +577,14 @@ impl Printer {
                         WhereClauseLocation::BeforeEq,
                     )?;
                     Ok(ItemVerbatim::TypeFlexible(flexible_item))
+                } else if lookahead.peek(Token![impl])
+                    && input.peek2(token::Paren)
+                    && (input.peek3(Token![const])
+                        || input.peek3(Token![unsafe])
+                        || input.peek3(Token![auto])
+                        || input.peek3(Token![trait]))
+                {
+                    parse_trait_or_trait_alias(attrs, vis, input)
                 } else if input.peek(Token![impl])
                     || lookahead.peek(Token![default]) && !input.peek2(Token![!])
                 {
@@ -620,9 +624,68 @@ impl Printer {
                 && fork.peek(Token![fn])
         }
 
+        fn parse_trait_or_trait_alias(
+            attrs: Vec<Attribute>,
+            vis: Visibility,
+            input: ParseStream,
+        ) -> Result<ItemVerbatim> {
+            let impl_restriction = if input.parse::<Option<Token![impl]>>()?.is_some() {
+                let restriction;
+                parenthesized!(restriction in input);
+                let lookahead = restriction.lookahead1();
+                if lookahead.peek(Token![crate])
+                    || lookahead.peek(Token![self])
+                    || lookahead.peek(Token![super])
+                {
+                    Some(Path::from(Ident::parse_any(&restriction)?))
+                } else if lookahead.peek(Token![in]) {
+                    restriction.parse::<Token![in]>()?;
+                    Some(Path::parse_mod_style(&restriction)?)
+                } else {
+                    return Err(lookahead.error());
+                }
+            } else {
+                None
+            };
+            let constness = input.parse::<Option<Token![const]>>()?.is_some();
+            let unsafety = input.parse::<Option<Token![unsafe]>>()?.is_some();
+            let auto = input.parse::<Option<Token![auto]>>()?.is_some();
+            input.parse::<Token![trait]>()?;
+            let ident: Ident = input.parse()?;
+            let generics: Generics = input.parse()?;
+            let lookahead = input.lookahead1();
+            if impl_restriction.is_some()
+                || unsafety
+                || auto
+                || lookahead.peek(token::Brace)
+                || lookahead.peek(Token![:])
+                || lookahead.peek(Token![where])
+            {
+                parse_rest_of_trait(
+                    attrs,
+                    vis,
+                    impl_restriction,
+                    constness,
+                    unsafety,
+                    auto,
+                    ident,
+                    generics,
+                    input,
+                )
+                .map(ItemVerbatim::TraitFlexible)
+            } else if lookahead.peek(Token![=]) {
+                parse_rest_of_trait_alias(attrs, vis, ident, generics, input)
+                    .map(ItemVerbatim::TraitAliasFlexible)
+            } else {
+                Err(lookahead.error())
+            }
+        }
+
         fn parse_rest_of_trait(
             mut attrs: Vec<Attribute>,
             vis: Visibility,
+            impl_restriction: Option<Path>,
+            constness: bool,
             unsafety: bool,
             auto: bool,
             ident: Ident,
@@ -654,6 +717,8 @@ impl Printer {
             Ok(TraitFlexible {
                 attrs,
                 vis,
+                impl_restriction,
+                constness,
                 unsafety,
                 auto,
                 ident,
@@ -843,11 +908,11 @@ impl Printer {
                 self.flexible_item_static(&item);
             }
             ItemVerbatim::TraitFlexible(item) => {
-                let constness = true;
                 self.flexible_item_trait(
                     &item.attrs,
                     &item.vis,
-                    constness,
+                    item.impl_restriction.as_ref(),
+                    item.constness,
                     item.unsafety,
                     item.auto,
                     &item.ident,
