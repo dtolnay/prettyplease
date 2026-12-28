@@ -7,11 +7,11 @@ use syn::{Ident, Macro, MacroDelimiter};
 
 impl Printer {
     pub fn mac(&mut self, mac: &Macro, ident: Option<&Ident>, semicolon: bool) {
-        if mac.path.is_ident("macro_rules") {
-            if let Some(ident) = ident {
-                self.macro_rules(ident, &mac.tokens);
-                return;
-            }
+        if mac.path.is_ident("macro_rules")
+            && let Some(ident) = ident
+        {
+            self.macro_rules(ident, &mac.tokens);
+            return;
         }
         #[cfg(feature = "verbatim")]
         if ident.is_none() && self.standard_library_macro(mac, semicolon) {

@@ -1121,18 +1121,19 @@ impl Printer {
             }
             break;
         }
-        if let Expr::Tuple(expr) = body {
-            if expr.elems.is_empty() && expr.attrs.is_empty() {
-                empty_block = Expr::Block(ExprBlock {
-                    attrs: Vec::new(),
-                    label: None,
-                    block: Block {
-                        brace_token: token::Brace::default(),
-                        stmts: Vec::new(),
-                    },
-                });
-                body = &empty_block;
-            }
+        if let Expr::Tuple(expr) = body
+            && expr.elems.is_empty()
+            && expr.attrs.is_empty()
+        {
+            empty_block = Expr::Block(ExprBlock {
+                attrs: Vec::new(),
+                label: None,
+                block: Block {
+                    brace_token: token::Brace::default(),
+                    stmts: Vec::new(),
+                },
+            });
+            body = &empty_block;
         }
         if let Expr::Block(body) = body {
             if let Some(label) = &body.label {
@@ -1408,10 +1409,11 @@ fn is_blocklike(expr: &Expr) -> bool {
 }
 
 pub fn simple_block(expr: &Expr) -> Option<&ExprBlock> {
-    if let Expr::Block(expr) = expr {
-        if expr.attrs.is_empty() && expr.label.is_none() {
-            return Some(expr);
-        }
+    if let Expr::Block(expr) = expr
+        && expr.attrs.is_empty()
+        && expr.label.is_none()
+    {
+        return Some(expr);
     }
     None
 }
