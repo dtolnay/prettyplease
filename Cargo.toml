@@ -6,13 +6,13 @@ autoexamples = false
 categories = ["development-tools"]
 description = "A minimal `syn` syntax tree pretty-printer"
 documentation = "https://docs.rs/prettyplease"
-edition = "2021"
+edition = "2024"
 exclude = ["cargo-expand"]
 keywords = ["rustfmt"]
 license = "MIT OR Apache-2.0"
 links = "prettyplease03"
 repository = "https://github.com/dtolnay/prettyplease"
-rust-version = "1.71"
+rust-version = "1.85"
 
 [features]
 verbatim = ["syn/parsing"]

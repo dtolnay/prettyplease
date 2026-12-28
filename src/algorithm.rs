@@ -379,8 +379,7 @@ impl Printer {
 
     fn print_indent(&mut self) {
         self.out.reserve(self.pending_indentation);
-        self.out
-            .extend(iter::repeat(' ').take(self.pending_indentation));
+        self.out.extend(iter::repeat_n(' ', self.pending_indentation));
         self.pending_indentation = 0;
     }
 }
