@@ -55,10 +55,10 @@ impl Printer {
                 }
             }
             Stmt::Expr(expr, Some(_semi)) => {
-                if let Expr::Verbatim(tokens) = expr {
-                    if tokens.is_empty() {
-                        return;
-                    }
+                if let Expr::Verbatim(tokens) = expr
+                    && tokens.is_empty()
+                {
+                    return;
                 }
                 self.ibox(0);
                 self.expr_beginning_of_line(expr, false, true, FixupContext::new_stmt());
@@ -161,10 +161,10 @@ pub fn add_semi(expr: &Expr) -> bool {
 }
 
 pub fn break_after(expr: &Expr) -> bool {
-    if let Expr::Group(group) = expr {
-        if let Expr::Verbatim(verbatim) = group.expr.as_ref() {
-            return !verbatim.is_empty();
-        }
+    if let Expr::Group(group) = expr
+        && let Expr::Verbatim(verbatim) = group.expr.as_ref()
+    {
+        return !verbatim.is_empty();
     }
     true
 }

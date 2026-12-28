@@ -239,12 +239,11 @@ impl FixupContext {
     }
 
     fn leftmost_subexpression_precedence(self, expr: &Expr) -> Precedence {
-        if !self.next_operator_can_begin_expr || self.next_operator == Precedence::Range {
-            if let Scan::Bailout = scan_right(expr, self, Precedence::MIN, 0, 0) {
-                if scan_left(expr, self) {
-                    return Precedence::Unambiguous;
-                }
-            }
+        if (!self.next_operator_can_begin_expr || self.next_operator == Precedence::Range)
+            && let Scan::Bailout = scan_right(expr, self, Precedence::MIN, 0, 0)
+            && scan_left(expr, self)
+        {
+            return Precedence::Unambiguous;
         }
 
         self.precedence(expr)
@@ -299,13 +298,11 @@ impl FixupContext {
         } && match self.next_operator {
             Precedence::Range | Precedence::Or | Precedence::And => true,
             _ => !self.next_operator_can_begin_expr,
-        } {
-            if let Scan::Bailout | Scan::Fail = scan_right(expr, self, self.previous_operator, 1, 0)
-            {
-                if scan_left(expr, self) {
-                    return Precedence::Prefix;
-                }
-            }
+        } && let Scan::Bailout | Scan::Fail =
+            scan_right(expr, self, self.previous_operator, 1, 0)
+            && scan_left(expr, self)
+        {
+            return Precedence::Prefix;
         }
 
         default_prec
@@ -368,12 +365,11 @@ impl FixupContext {
             }
         }
 
-        if self.next_operator_can_begin_generics {
-            if let Expr::Cast(cast) = expr {
-                if classify::trailing_unparameterized_path(&cast.ty) {
-                    return Precedence::MIN;
-                }
-            }
+        if self.next_operator_can_begin_generics
+            && let Expr::Cast(cast) = expr
+            && classify::trailing_unparameterized_path(&cast.ty)
+        {
+            return Precedence::MIN;
         }
 
         Precedence::of(expr)
