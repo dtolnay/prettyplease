@@ -968,7 +968,7 @@ impl Printer {
             Empty,
             Ellipsis,
             Become(Become),
-            Builtin(Builtin),
+            ForcedKeyword(Builtin),
         }
 
         struct Become {
@@ -1007,7 +1007,16 @@ impl Printer {
                     let args;
                     parenthesized!(args in input);
                     let args: TokenStream = args.parse()?;
-                    Ok(ExprVerbatim::Builtin(Builtin { attrs, name, args }))
+                    Ok(ExprVerbatim::ForcedKeyword(Builtin { attrs, name, args }))
+                } else if let ahead = input.fork()
+                    && let Some(name) = ahead.parse::<Option<Ident>>()?
+                    && name.to_string().starts_with("k#")
+                {
+                    input.advance_to(&ahead);
+                    let args;
+                    parenthesized!(args in input);
+                    let args: TokenStream = args.parse()?;
+                    Ok(ExprVerbatim::ForcedKeyword(Builtin { attrs, name, args }))
                 } else if lookahead.peek(Token![...]) {
                     input.parse::<Token![...]>()?;
                     Ok(ExprVerbatim::Ellipsis)
@@ -1036,9 +1045,11 @@ impl Printer {
                     fixup.rightmost_subexpression_fixup(true, false, Precedence::Jump),
                 );
             }
-            ExprVerbatim::Builtin(expr) => {
+            ExprVerbatim::ForcedKeyword(expr) => {
                 self.outer_attrs(&expr.attrs);
-                self.word("builtin # ");
+                if !expr.name.to_string().starts_with("k#") {
+                    self.word("k#");
+                }
                 self.ident(&expr.name);
                 self.word("(");
                 if !expr.args.is_empty() {
