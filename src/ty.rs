@@ -169,6 +169,7 @@ impl Printer {
 
     #[cfg(feature = "verbatim")]
     fn type_verbatim(&mut self, tokens: &TokenStream) {
+        use syn::parse::discouraged::Speculative as _;
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
         use syn::{FieldsNamed, Ident, Lifetime, Token, TypeParamBound, parenthesized, token};
@@ -177,8 +178,8 @@ impl Printer {
             Ellipsis,
             AnonStruct(AnonStruct),
             AnonUnion(AnonUnion),
-            Builtin(Builtin),
             DynStar(DynStar),
+            ForcedKeyword(Builtin),
             MutSelf(MutSelf),
             UnsafeBinder(UnsafeBinder),
         }
@@ -231,12 +232,21 @@ impl Printer {
                     let args;
                     parenthesized!(args in input);
                     let args: TokenStream = args.parse()?;
-                    Ok(TypeVerbatim::Builtin(Builtin { name, args }))
+                    Ok(TypeVerbatim::ForcedKeyword(Builtin { name, args }))
                 } else if lookahead.peek(Token![dyn]) {
                     input.parse::<Token![dyn]>()?;
                     input.parse::<Token![*]>()?;
                     let bounds = input.parse_terminated(TypeParamBound::parse, Token![+])?;
                     Ok(TypeVerbatim::DynStar(DynStar { bounds }))
+                } else if let ahead = input.fork()
+                    && let Some(name) = ahead.parse::<Option<Ident>>()?
+                    && name.to_string().starts_with("k#")
+                {
+                    input.advance_to(&ahead);
+                    let args;
+                    parenthesized!(args in input);
+                    let args: TokenStream = args.parse()?;
+                    Ok(TypeVerbatim::ForcedKeyword(Builtin { name, args }))
                 } else if lookahead.peek(Token![mut]) {
                     input.parse::<Token![mut]>()?;
                     input.parse::<Token![self]>()?;
@@ -306,8 +316,19 @@ impl Printer {
                 self.end();
                 self.word("}");
             }
-            TypeVerbatim::Builtin(builtin) => {
-                self.word("builtin # ");
+            TypeVerbatim::DynStar(ty) => {
+                self.word("dyn* ");
+                for type_param_bound in ty.bounds.iter().delimited() {
+                    if !type_param_bound.is_first {
+                        self.word(" + ");
+                    }
+                    self.type_param_bound(&type_param_bound);
+                }
+            }
+            TypeVerbatim::ForcedKeyword(builtin) => {
+                if !builtin.name.to_string().starts_with("k#") {
+                    self.word("k#");
+                }
                 self.ident(&builtin.name);
                 self.word("(");
                 if !builtin.args.is_empty() {
@@ -321,15 +342,6 @@ impl Printer {
                     self.end();
                 }
                 self.word(")");
-            }
-            TypeVerbatim::DynStar(ty) => {
-                self.word("dyn* ");
-                for type_param_bound in ty.bounds.iter().delimited() {
-                    if !type_param_bound.is_first {
-                        self.word(" + ");
-                    }
-                    self.type_param_bound(&type_param_bound);
-                }
             }
             TypeVerbatim::MutSelf(named_arg) => {
                 self.word("mut self");
