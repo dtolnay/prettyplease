@@ -1,8 +1,8 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::fixup::FixupContext;
 use crate::iter::IterDelimited;
 use crate::path::PathKind;
-use crate::INDENT;
 use proc_macro2::TokenStream;
 use syn::{
     FieldPat, Pat, PatGuard, PatIdent, PatOr, PatParen, PatReference, PatRest, PatSlice, PatStruct,
@@ -193,7 +193,7 @@ impl Printer {
     #[cfg(feature = "verbatim")]
     fn pat_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
-        use syn::{braced, Attribute, Block, Token};
+        use syn::{Attribute, Block, Token, braced};
 
         enum PatVerbatim {
             Ellipsis,

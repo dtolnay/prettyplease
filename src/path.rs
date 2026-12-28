@@ -1,6 +1,6 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::iter::IterDelimited;
-use crate::INDENT;
 use std::ptr;
 use syn::{
     AngleBracketedGenericArguments, AssocConst, AssocType, Constraint, GenericArgument,

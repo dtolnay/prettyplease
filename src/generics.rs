@@ -1,7 +1,7 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::iter::IterDelimited;
 use crate::path::PathKind;
-use crate::INDENT;
 use proc_macro2::TokenStream;
 use std::ptr;
 use syn::{
@@ -153,8 +153,8 @@ impl Printer {
     fn type_param_bound_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
         use syn::{
-            bracketed, parenthesized, token, ParenthesizedGenericArguments, Path, PathArguments,
-            Token, TraitBoundModifiers,
+            ParenthesizedGenericArguments, Path, PathArguments, Token, TraitBoundModifiers,
+            bracketed, parenthesized, token,
         };
 
         enum TypeParamBoundVerbatim {

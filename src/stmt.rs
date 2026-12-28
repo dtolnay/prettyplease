@@ -1,9 +1,9 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::classify;
 use crate::expr;
 use crate::fixup::FixupContext;
 use crate::mac;
-use crate::INDENT;
 use syn::{BinOp, Expr, Stmt};
 
 impl Printer {

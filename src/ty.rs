@@ -1,8 +1,8 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::fixup::FixupContext;
 use crate::iter::IterDelimited;
 use crate::path::PathKind;
-use crate::INDENT;
 use proc_macro2::TokenStream;
 use syn::{
     Abi, FnPtrVariadic, NamedArg, PointerMutability, ReturnType, Type, TypeArray, TypeFnPtr,
@@ -171,7 +171,7 @@ impl Printer {
     fn type_verbatim(&mut self, tokens: &TokenStream) {
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
-        use syn::{parenthesized, token, FieldsNamed, Ident, Lifetime, Token, TypeParamBound};
+        use syn::{FieldsNamed, Ident, Lifetime, Token, TypeParamBound, parenthesized, token};
 
         enum TypeVerbatim {
             Ellipsis,

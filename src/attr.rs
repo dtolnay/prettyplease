@@ -1,7 +1,7 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::fixup::FixupContext;
 use crate::path::PathKind;
-use crate::INDENT;
 use proc_macro2::{Delimiter, Group, TokenStream, TokenTree};
 use syn::{AttrStyle, Attribute, Expr, Lit, MacroDelimiter, Meta, MetaList, MetaNameValue};
 

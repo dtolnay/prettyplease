@@ -1,7 +1,7 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::path::PathKind;
 use crate::token::Token;
-use crate::INDENT;
 use proc_macro2::{Delimiter, Spacing, TokenStream};
 use syn::{Ident, Macro, MacroDelimiter};
 
@@ -233,18 +233,18 @@ fn is_keyword(ident: &Ident) -> bool {
 
 #[cfg(feature = "verbatim")]
 mod standard_library {
+    use crate::INDENT;
     use crate::algorithm::Printer;
     use crate::expr;
     use crate::fixup::FixupContext;
     use crate::iter::IterDelimited;
     use crate::path::PathKind;
-    use crate::INDENT;
     use syn::ext::IdentExt;
     use syn::parse::{Parse, ParseStream, Parser, Result};
     use syn::punctuated::Punctuated;
     use syn::{
-        parenthesized, token, Attribute, Expr, ExprAssign, ExprPath, Ident, Lit, Macro, Pat, Path,
-        Token, Type, Visibility,
+        Attribute, Expr, ExprAssign, ExprPath, Ident, Lit, Macro, Pat, Path, Token, Type,
+        Visibility, parenthesized, token,
     };
 
     enum KnownMacro {

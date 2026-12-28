@@ -1,9 +1,9 @@
+use crate::INDENT;
 use crate::algorithm::Printer;
 use crate::fixup::FixupContext;
 use crate::iter::IterDelimited;
 use crate::mac;
 use crate::path::PathKind;
-use crate::INDENT;
 use proc_macro2::{Ident, TokenStream};
 use syn::{
     Attribute, Fields, FnArg, ForeignItem, ForeignItemFn, ForeignItemMacro, ForeignItemStatic,
@@ -434,7 +434,7 @@ impl Printer {
         use syn::ext::IdentExt as _;
         use syn::parse::{Parse, ParseStream, Result};
         use syn::punctuated::Punctuated;
-        use syn::{braced, parenthesized, token, Abi, Ident, Lifetime, Token, Type};
+        use syn::{Abi, Ident, Lifetime, Token, Type, braced, parenthesized, token};
         use verbatim::{
             FlexibleItemConst, FlexibleItemFn, FlexibleItemStatic, FlexibleItemType,
             WhereClauseLocation,
@@ -1659,15 +1659,15 @@ impl Printer {
 
 #[cfg(feature = "verbatim")]
 mod verbatim {
+    use crate::INDENT;
     use crate::algorithm::Printer;
     use crate::fixup::FixupContext;
     use crate::iter::IterDelimited;
-    use crate::INDENT;
     use syn::ext::IdentExt;
     use syn::parse::{ParseStream, Result};
     use syn::{
-        braced, token, Attribute, Block, Expr, Generics, Ident, Safety, Signature,
-        StaticMutability, Stmt, Token, Type, TypeParamBound, Visibility, WhereClause,
+        Attribute, Block, Expr, Generics, Ident, Safety, Signature, StaticMutability, Stmt, Token,
+        Type, TypeParamBound, Visibility, WhereClause, braced, token,
     };
 
     pub struct FlexibleItemConst {

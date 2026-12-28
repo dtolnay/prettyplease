@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use syn::punctuated::Punctuated;
 use syn::visit_mut::{self, VisitMut};
 use syn::{
-    token, AngleBracketedGenericArguments, Arm, BinOp, Block, BlockModifiers, ClosureModifiers,
+    AngleBracketedGenericArguments, Arm, BinOp, Block, BlockModifiers, ClosureModifiers,
     ConstModifiers, Expr, ExprArray, ExprAssign, ExprAsync, ExprAwait, ExprBinary, ExprBlock,
     ExprBreak, ExprCall, ExprCast, ExprClosure, ExprConst, ExprContinue, ExprField, ExprForLoop,
     ExprIf, ExprIndex, ExprLet, ExprLit, ExprLoop, ExprMacro, ExprMatch, ExprMethodCall, ExprPath,
@@ -13,7 +13,7 @@ use syn::{
     ExprUnary, ExprUnsafe, ExprWhile, ExprYield, File, GenericArgument, Generics, Item, ItemConst,
     Label, Lifetime, LifetimeParam, Lit, LitInt, Macro, MacroDelimiter, Member, Pat, PatGuard,
     PatWild, Path, PathArguments, PathSegment, PointerMutability, QSelf, RangeLimits, ReturnType,
-    Stmt, StmtMacro, Token, Type, TypeInfer, TypeParam, TypePath, UnOp, Visibility,
+    Stmt, StmtMacro, Token, Type, TypeInfer, TypeParam, TypePath, UnOp, Visibility, token,
 };
 
 struct FlattenParens;
