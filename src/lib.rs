@@ -201,6 +201,26 @@
 //! }
 //! ```
 //!
+//! If your input comes from the `quote!` macro, use `syn::parse2` to parse the
+//! tokens directly into a `syn::File`.
+//!
+//! ```
+//! // [dependencies]
+//! // prettyplease = "0.3"
+//! // quote = "1"
+//! // syn = { version = "3", default-features = false, features = ["full", "parsing"] }
+//!
+//! use quote::quote;
+//!
+//! fn main() {
+//!     let tokens = quote! {
+//!         fn answer() -> u32 { 42 }
+//!     };
+//!     let file: syn::File = syn::parse2(tokens).unwrap();
+//!     print!("{}", prettyplease::unparse(&file));
+//! }
+//! ```
+//!
 //! <br>
 //!
 //! # Algorithm notes
